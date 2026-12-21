@@ -46,6 +46,7 @@ let package = Package(
                 .linkedLibrary("z"),
                 .linkedLibrary("lzma"),
                 .linkedLibrary("iconv"),
+                .linkedLibrary("hvf"), // FreeType 2.15 Apple HVF driver (runtime availability checked)
             ]),
     ] + libraries.map { .binaryTarget(name: $0, path: "Frameworks/\($0).xcframework") }
 )
