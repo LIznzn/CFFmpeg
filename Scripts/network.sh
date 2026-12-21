@@ -67,60 +67,25 @@ PLIST
   xcodebuild -create-xcframework "${args[@]}" -output "$PRODUCTS_DIR/SMB2.xcframework"
 }
 
-openssl_target() {
-  local platform="$1"
-  local arch="$2"
-
-  case "$platform-$arch" in
-    MacOSX-arm64|AppleTVOS-arm64|AppleTVSimulator-arm64) echo "darwin64-arm64-cc" ;;
-    MacOSX-x86_64|AppleTVSimulator-x86_64) echo "darwin64-x86_64-cc" ;;
-    iPhoneOS-arm64) echo "ios64-xcrun" ;;
-    iPhoneSimulator-arm64|iPhoneSimulator-x86_64) echo "iossimulator-xcrun" ;;
-    *) echo "error: unsupported OpenSSL target $platform $arch" >&2; exit 1 ;;
-  esac
-}
-
-build_openssl() {
-  local platform="$1"
-  local arch="$2"
-  local prefix="$3"
-  local source="$SOURCES_DIR/openssl-$OPENSSL_VERSION"
-  local build="$WORK_DIR/$platform-$arch/openssl"
-  local sdk
-  local sdkroot
-  local cflags
-  local target
-
+build_awslc() {
+  local platform="$1" arch="$2" prefix="$3" sdk system min
+  local build="$WORK_DIR/$platform-$arch/aws-lc"
   sdk="$(sdk_name "$platform")"
-  sdkroot="$(xcrun --sdk "$sdk" --show-sdk-path)"
-  cflags="-Os -arch $arch $(deployment_flag "$platform") -isysroot $sdkroot"
-  target="$(openssl_target "$platform" "$arch")"
-
-  echo "building OpenSSL $OPENSSL_VERSION for $platform $arch"
-  rm -rf "$build"
-  mkdir -p "$build"
-  cp -R "$source/." "$build/"
-
-  pushd "$build" >/dev/null
-  env \
-    CC="xcrun --sdk $sdk clang" \
-    AR="$(xcrun --sdk "$sdk" --find ar)" \
-    RANLIB="$(xcrun --sdk "$sdk" --find ranlib)" \
-    CFLAGS="$cflags" \
-    LDFLAGS="$cflags" \
-    ./Configure \
-      "$target" \
-      --libdir=lib \
-      no-shared \
-      no-dso \
-      no-tests \
-      no-apps \
-      no-docs \
-      --prefix="$prefix" \
-      --openssldir="$prefix/ssl"
-  make -j"$JOBS"
-  make install_sw
-  popd >/dev/null
+  case "$platform" in
+    MacOSX) system=Darwin; min="$DEPLOYMENT_TARGET_MACOS" ;;
+    iPhone*) system=iOS; min="$DEPLOYMENT_TARGET_IOS" ;;
+    AppleTV*) system=tvOS; min="$DEPLOYMENT_TARGET_TVOS" ;;
+  esac
+  cmake -S "$SOURCES_DIR/aws-lc-$AWSLC_VERSION" -B "$build" -G Ninja \
+    -DCMAKE_SYSTEM_NAME="$system" -DCMAKE_OSX_ARCHITECTURES="$arch" \
+    -DCMAKE_OSX_SYSROOT="$(xcrun --sdk "$sdk" --show-sdk-path)" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="$min" -DCMAKE_INSTALL_PREFIX="$prefix" \
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_LIBSSL=ON -DBUILD_TESTING=OFF -DBUILD_TOOL=OFF \
+    -DOPENSSL_SMALL=ON -DDISABLE_GO=ON -DENABLE_SOURCE_MODIFICATION=OFF
+  cmake --build "$build" --parallel "$JOBS" --target install
+  grep -q 'define OPENSSL_IS_AWSLC' "$prefix/include/openssl/base.h"
+  test -s "$prefix/lib/libssl.a" && test -s "$prefix/lib/libcrypto.a"
 }
 
 build_curl() {
@@ -141,6 +106,7 @@ build_curl() {
   ldflags="-arch $arch $(deployment_flag "$platform") -isysroot $sdkroot -L$prefix/lib"
   cc="xcrun --sdk $sdk clang"
 
+  # --with-openssl selects the API; the isolated prefix contains only AWS-LC.
   echo "building curl $CURL_VERSION for $platform $arch"
   rm -rf "$build"
   mkdir -p "$build"
@@ -155,7 +121,7 @@ build_curl() {
     CFLAGS="$cflags" \
     CPPFLAGS="$cflags" \
     LDFLAGS="$ldflags" \
-    LIBS="-lssl -lcrypto -lz -framework Security -framework CoreFoundation -framework SystemConfiguration" \
+    LIBS="-lssl -lcrypto -lc++ -lz -framework Security -framework CoreFoundation -framework SystemConfiguration" \
     "$source/configure" \
       --host="$(host_for_arch "$arch")" \
       --prefix="$prefix" \
@@ -194,11 +160,20 @@ build_curl() {
       --without-ca-path \
       --with-apple-sectrust \
       --with-openssl="$prefix"
+  grep -A 4 'checking for AWS-LC' config.log | grep 'result: yes'
   grep -qx '#define USE_APPLE_SECTRUST 1' lib/curl_config.h
   grep -qx '#define USE_OPENSSL 1' lib/curl_config.h
   make -C lib -j"$JOBS"
   make -C lib install
   make -C include install
   make install-pkgconfigDATA
+  # FFmpeg uses static pkg-config in isolation. Apple's SDK provides zlib but
+  # not zlib.pc. Specify our exact link dependencies, never Homebrew libraries.
+  sed -i '' -e 's/^Requires\.private:.*/Requires.private:/' \
+    -e 's/^Requires:.*/Requires:/' \
+    -e 's/^Libs:.*/Libs: -L${libdir} -lcurl/' \
+    -e 's/^Libs\.private:.*/Libs.private: -lssl -lcrypto -lc++ -lz -framework CoreFoundation -framework CoreServices -framework Security -framework SystemConfiguration/' \
+    "$prefix/lib/pkgconfig/libcurl.pc"
+  PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH= pkg-config --static --libs libcurl
   popd >/dev/null
 }

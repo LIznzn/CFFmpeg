@@ -70,16 +70,17 @@ jobs:
           done
           grep -q "FFMPEG_VERSION \"${FFMPEG_VERSION}\"" dist/Frameworks/libavutil.xcframework/macos-arm64_x86_64/Headers/libavutil/ffversion.h
           echo "VERSION=$FFMPEG_VERSION" >> "$GITHUB_ENV"
-      - name: Check SwiftPM, playback, SMB2, OpenSSL and Apple SecTrust
+      - name: Check SwiftPM, playback, SMB2, AWS-LC and Apple SecTrust
         run: |
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout key.pem -out cert.pem
-          openssl s_server -accept 127.0.0.1:9443 -cert cert.pem -key key.pem -www -quiet &
+          ssltool="$(brew --prefix openssl@3)/bin/openssl"
+          "$ssltool" req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout key.pem -out cert.pem
+          "$ssltool" s_server -accept 127.0.0.1:9443 -cert cert.pem -key key.pem -www -quiet &
           trap 'kill $!' EXIT
           swift run --package-path Tests/Smoke PlaybackSmoke "$VERSION"
       - name: Archive Swift package preserving framework symlinks
         run: |
           cat Scripts/versions.sh > dist/manifest.txt
-          echo 'libcurl TLS: OpenSSL + Apple SecTrust' >> dist/manifest.txt
+          echo 'libcurl TLS: AWS-LC + Apple SecTrust' >> dist/manifest.txt
           find dist/Frameworks -type f \( -name '*.a' -o -name SMB2 \) -print0 | sort -z | xargs -0 shasum -a 256 >> dist/manifest.txt
           ditto -c -k --keepParent dist CFFmpeg.zip
           shasum -a 256 CFFmpeg.zip

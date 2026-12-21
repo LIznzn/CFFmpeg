@@ -36,7 +36,7 @@ smb2_destroy_context(smb)
 
 precondition(sp_curl_global_init() == 0)
 let curl = curl_version_info(CURLVERSION_NOW)!.pointee
-precondition(String(cString: curl.ssl_version).hasPrefix("OpenSSL/"))
+precondition(String(cString: curl.ssl_version).hasPrefix("AWS-LC/"))
 func strings(_ list: UnsafePointer<UnsafePointer<CChar>?>) -> Set<String> {
     var result = Set<String>()
     var index = 0
@@ -55,4 +55,4 @@ func checkTLS(_ url: String, expect: CURLcode) {
 }
 checkTLS("https://curl.se/", expect: CURLE_OK)
 checkTLS("https://localhost:9443/", expect: CURLE_PEER_FAILED_VERIFICATION)
-print("SMB2 and libcurl OpenSSL + Apple SecTrust checks passed")
+print("SMB2 and libcurl AWS-LC + Apple SecTrust checks passed")

@@ -80,8 +80,11 @@ download_sources() {
     ac0dcc96c395bc86ff7f86f6b91d8b45bc8c39db775f3f1e73f947a11520737b
   download_source curl "$CURL_VERSION" "https://github.com/curl/curl/releases/download/curl-${CURL_VERSION//./_}/curl-$CURL_VERSION.tar.xz" \
     fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
-  download_source openssl "$OPENSSL_VERSION" "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" \
-    cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
+  local awslc="$SOURCES_DIR/aws-lc-$AWSLC_VERSION"
+  if [[ ! -d "$awslc/.git" ]]; then
+    git clone --depth 1 --branch "v$AWSLC_VERSION" https://github.com/aws/aws-lc.git "$awslc"
+  fi
+  test "$(git -C "$awslc" rev-parse HEAD)" = "$AWSLC_COMMIT"
   download_source libsmb2 "$LIBSMB2_VERSION" "https://github.com/sahlberg/libsmb2/archive/refs/tags/libsmb2-$LIBSMB2_VERSION.tar.gz" \
     494c238c7b067781d5ceaa89bb588add88d3e6ad3733fb1f65d296ac23fc5590
 }
@@ -427,7 +430,10 @@ build_ffmpeg() {
     PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" \
     PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
     TMPDIR="${TMPDIR:-/tmp}" \
-    "$source/configure" "${configure_flags[@]}"
+    "$source/configure" "${configure_flags[@]}" || {
+      grep -E 'libcurl|curl_easy_init|undefined symbol|ld: |error:' ffbuild/config.log | tail -40
+      exit 1
+    }
   verify_playback_config "$platform" "$arch"
   make -j"$JOBS"
   make install
@@ -444,7 +450,7 @@ build_arch() {
   mkdir -p "$prefix"
 
   build_smb2 "$platform" "$arch" "$prefix"
-  build_openssl "$platform" "$arch" "$prefix"
+  build_awslc "$platform" "$arch" "$prefix"
   build_curl "$platform" "$arch" "$prefix"
   build_freetype "$platform" "$arch" "$prefix"
   build_fribidi "$platform" "$arch" "$prefix"
@@ -540,7 +546,7 @@ create_dist_package() {
 
 main() {
   if [[ "${1:-}" != package ]]; then
-    for tool in curl git tar make xcodebuild xcrun lipo autoconf aclocal glibtoolize pkg-config meson ninja; do
+    for tool in curl git tar make xcodebuild xcrun lipo autoconf aclocal glibtoolize pkg-config meson ninja cmake; do
       require_tool "$tool"
     done
     download_sources
