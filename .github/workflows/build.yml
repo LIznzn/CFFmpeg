@@ -1,127 +1,91 @@
 name: Build CFFmpeg
-
 on:
   workflow_dispatch:
-    inputs:
-      ffmpeg_version:
-        description: "FFmpeg version"
-        required: false
-        default: "9.1"
-      libass_version:
-        description: "libass version"
-        required: false
-        default: "0.17.4"
-      freetype_version:
-        description: "FreeType version"
-        required: false
-        default: "2.14.3"
-      fribidi_version:
-        description: "FriBidi version"
-        required: false
-        default: "1.0.16"
-      harfbuzz_version:
-        description: "HarfBuzz version"
-        required: false
-        default: "14.2.0"
-      libunibreak_version:
-        description: "libunibreak version"
-        required: false
-        default: "7.0"
   push:
-    branches:
-      - "master"
-    tags:
-      - "cffmpeg-*"
-
+    branches: [master, integration/cffmpeg-network]
+    tags: ['cffmpeg-*']
 permissions:
   contents: read
-
+env:
+  HOMEBREW_NO_ANALYTICS: '1'
+  HOMEBREW_NO_AUTO_UPDATE: '1'
 jobs:
-  build:
-    name: Build Swift Package
+  slice:
     runs-on: macos-15
-    timeout-minutes: 360
-    permissions:
-      contents: read
-
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [MacOSX, iPhoneOS, iPhoneSimulator, AppleTVOS, AppleTVSimulator]
+        arch: [arm64, x86_64]
+        exclude:
+          - {platform: iPhoneOS, arch: x86_64}
+          - {platform: AppleTVOS, arch: x86_64}
     env:
-      FFMPEG_VERSION: ${{ github.event.inputs.ffmpeg_version || '9.1' }}
-      LIBASS_VERSION: ${{ github.event.inputs.libass_version || '0.17.4' }}
-      FREETYPE_VERSION: ${{ github.event.inputs.freetype_version || '2.14.3' }}
-      FRIBIDI_VERSION: ${{ github.event.inputs.fribidi_version || '1.0.16' }}
-      HARFBUZZ_VERSION: ${{ github.event.inputs.harfbuzz_version || '14.2.0' }}
-      LIBUNIBREAK_VERSION: ${{ github.event.inputs.libunibreak_version || '7.0' }}
-      DEPLOYMENT_TARGET_TVOS: "17.0"
-      HOMEBREW_NO_ANALYTICS: "1"
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Show build environment
-        run: |
-          sw_vers
-          xcodebuild -version
-          xcode-select -p
-          xcrun --sdk macosx --show-sdk-version
-          xcrun --sdk iphoneos --show-sdk-version
-          xcrun --sdk appletvos --show-sdk-version
-
-      - name: Install build dependencies
+      - uses: actions/checkout@v6
+      - run: xcodebuild -version && echo "XCODE=$(xcodebuild -version | tail -1 | tr -d ' ')" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: build/install
+          key: slice-${{ env.PLATFORM }}-${{ env.ARCH }}-${{ env.XCODE }}-${{ hashFiles('Scripts/**', 'build.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           brew install autoconf automake libtool meson ninja pkg-config yasm nasm
-
-      - name: Cache source archives
-        uses: actions/cache@v5
+          ./build.sh slice "$PLATFORM" "$ARCH"
+      - run: tar -czf "$PLATFORM-$ARCH.tar.gz" build/install
+      - uses: actions/upload-artifact@v7
         with:
-          path: build/sources
-          key: cffmpeg-sources-${{ env.FFMPEG_VERSION }}-${{ env.LIBASS_VERSION }}-${{ env.FREETYPE_VERSION }}-${{ env.FRIBIDI_VERSION }}-${{ env.HARFBUZZ_VERSION }}-${{ env.LIBUNIBREAK_VERSION }}
-
-      - name: Build XCFrameworks
+          name: slice-${{ env.PLATFORM }}-${{ env.ARCH }}
+          path: '*.tar.gz'
+          retention-days: 1
+          compression-level: 0
+  package:
+    needs: slice
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: slice-*
+          merge-multiple: true
+      - name: Assemble and verify frameworks
         run: |
-          ./build.sh
-
-      - name: Verify products
-        run: |
-          test -f dist/Package.swift
-          test -f dist/Sources/CFFmpeg/src/CFFmpeg.c
-          test -f dist/Frameworks/libavutil.xcframework/macos-arm64_x86_64/Headers/libavutil/ffversion.h
-          grep -q "FFMPEG_VERSION \"${FFMPEG_VERSION}\"" dist/Frameworks/libavutil.xcframework/macos-arm64_x86_64/Headers/libavutil/ffversion.h
-          for library in libavcodec libavfilter libavformat libavutil libswresample libswscale libavdevice; do
-            test -d "dist/Frameworks/${library}.xcframework"
-            framework="dist/Frameworks/${library}.xcframework"
+          for slice in *.tar.gz; do tar xzf "$slice"; done
+          ./build.sh package
+          source Scripts/versions.sh
+          for framework in dist/Frameworks/*.xcframework; do
+            library=$(basename "$framework" .xcframework)
             plutil -lint "$framework/Info.plist"
-            for identifier in macos-arm64_x86_64 ios-arm64 ios-arm64_x86_64-simulator tvos-arm64 tvos-arm64_x86_64-simulator; do
-              plutil -p "$framework/Info.plist" | grep -F "\"$identifier\""
+            binary="$library.a"
+            if [[ $library == SMB2 ]]; then binary=SMB2.framework/SMB2; fi
+            for id in macos-arm64_x86_64 ios-arm64 ios-arm64_x86_64-simulator tvos-arm64 tvos-arm64_x86_64-simulator; do
               archs=(arm64)
-              if [[ "$identifier" == *x86_64* ]]; then archs+=(x86_64); fi
-              lipo "$framework/$identifier/$library.a" -verify_arch "${archs[@]}"
-              test -d "$framework/$identifier/Headers/$library"
+              if [[ "$id" == *x86_64* ]]; then archs+=(x86_64); fi
+              lipo "$framework/$id/$binary" -verify_arch "${archs[@]}"
             done
           done
-
-      - name: Link and run StarPlayer capability checks against the packaged XCFrameworks
-        run: swift run --package-path Tests/Smoke PlaybackSmoke "$FFMPEG_VERSION"
-
-      - name: Create artifact manifest
+          grep -q "FFMPEG_VERSION \"${FFMPEG_VERSION}\"" dist/Frameworks/libavutil.xcframework/macos-arm64_x86_64/Headers/libavutil/ffversion.h
+          echo "VERSION=$FFMPEG_VERSION" >> "$GITHUB_ENV"
+      - name: Check SwiftPM, playback, SMB2, OpenSSL and Apple SecTrust
         run: |
-          {
-            echo "FFmpeg: ${FFMPEG_VERSION}"
-            echo "libass: ${LIBASS_VERSION}"
-            echo "FreeType: ${FREETYPE_VERSION}"
-            echo "FriBidi: ${FRIBIDI_VERSION}"
-            echo "HarfBuzz: ${HARFBUZZ_VERSION}"
-            echo "libunibreak: ${LIBUNIBREAK_VERSION}"
-            echo
-            find dist/Frameworks -name '*.a' -type f -print0 | sort -z | xargs -0 shasum -a 256
-          } > dist/manifest.txt
-
-      - name: Upload Swift package artifact
-        uses: actions/upload-artifact@v7
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout key.pem -out cert.pem
+          openssl s_server -accept 127.0.0.1:9443 -cert cert.pem -key key.pem -www -quiet &
+          trap 'kill $!' EXIT
+          swift run --package-path Tests/Smoke PlaybackSmoke "$VERSION"
+      - name: Archive Swift package preserving framework symlinks
+        run: |
+          cat Scripts/versions.sh > dist/manifest.txt
+          echo 'libcurl TLS: OpenSSL + Apple SecTrust' >> dist/manifest.txt
+          find dist/Frameworks -type f \( -name '*.a' -o -name SMB2 \) -print0 | sort -z | xargs -0 shasum -a 256 >> dist/manifest.txt
+          ditto -c -k --keepParent dist CFFmpeg.zip
+          shasum -a 256 CFFmpeg.zip
+      - uses: actions/upload-artifact@v7
         with:
-          name: CFFmpeg-${{ env.FFMPEG_VERSION }}-swift-package
-          path: dist
-          if-no-files-found: error
+          name: CFFmpeg-${{ env.VERSION }}-swift-package
+          path: CFFmpeg.zip
           retention-days: 14
-          compression-level: 9
+          compression-level: 0

@@ -7,50 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct ass_library ASS_Library;
-typedef struct ass_renderer ASS_Renderer;
-typedef struct ass_track ASS_Track;
-
-typedef struct ass_image {
-    int w;
-    int h;
-    int stride;
-    unsigned char *bitmap;
-    uint32_t color;
-    int dst_x;
-    int dst_y;
-    struct ass_image *next;
-    int type;
-} ASS_Image;
-
-ASS_Library *ass_library_init(void);
-void ass_library_done(ASS_Library *priv);
-void ass_set_message_cb(ASS_Library *priv,
-                        void (*msg_cb)(int level, const char *fmt, va_list va, void *data),
-                        void *data);
-void ass_set_fonts_dir(ASS_Library *priv, const char *fonts_dir);
-void ass_set_extract_fonts(ASS_Library *priv, int extract);
-
-ASS_Renderer *ass_renderer_init(ASS_Library *priv);
-void ass_renderer_done(ASS_Renderer *priv);
-void ass_set_frame_size(ASS_Renderer *priv, int width, int height);
-void ass_set_storage_size(ASS_Renderer *priv, int width, int height);
-void ass_set_pixel_aspect(ASS_Renderer *priv, double par);
-void ass_set_shaper(ASS_Renderer *priv, int level);
-void ass_set_fonts(ASS_Renderer *priv,
-                   const char *default_font,
-                   const char *default_family,
-                   int dfp,
-                   const char *config,
-                   int update);
-ASS_Image *ass_render_frame(ASS_Renderer *priv, ASS_Track *track, long long now, int *detect_change);
-
-ASS_Track *ass_new_track(ASS_Library *priv);
-void ass_free_track(ASS_Track *track);
-void ass_process_codec_private(ASS_Track *track, const char *data, int size);
-void ass_process_chunk(ASS_Track *track, const char *data, int size, long long timecode, long long duration);
-void ass_set_check_readorder(ASS_Track *track, int check_readorder);
-void ass_flush_events(ASS_Track *track);
+#include <ass/ass.h>
 
 struct SPASSContext {
     ASS_Library *library;
@@ -124,7 +81,7 @@ SPASSContext *sp_ass_context_create(int width,
     ass_set_frame_size(context->renderer, width, height);
     ass_set_storage_size(context->renderer, width, height);
     ass_set_pixel_aspect(context->renderer, 1.0);
-    ass_set_shaper(context->renderer, 1);
+    ass_set_shaper(context->renderer, ASS_SHAPING_COMPLEX);
     ass_set_fonts(context->renderer, NULL, default_family, use_default_provider, NULL, 1);
     ass_set_check_readorder(context->track, 1);
     return context;

@@ -3,6 +3,12 @@
 
 import PackageDescription
 
+let libraries = [
+    "libavcodec", "libavfilter", "libavformat", "libavutil", "libswresample", "libswscale", "libavdevice",
+    "libass", "libfreetype", "libfribidi", "libharfbuzz", "libunibreak",
+    "libcurl", "libssl", "libcrypto", "SMB2",
+]
+
 let package = Package(
     name: "CFFmpeg",
     platforms: [
@@ -21,15 +27,7 @@ let package = Package(
         // Targets can depend on other targets in this package and products from dependencies.
         .target(
             name: "CFFmpeg",
-            dependencies: [
-                "libavcodec",
-                "libavfilter",
-                "libavformat",
-                "libavutil",
-                "libswresample",
-                "libswscale",
-                "libavdevice",
-            ],
+            dependencies: libraries.map { .target(name: $0) },
             publicHeadersPath: "include",
             linkerSettings: [
                 .linkedFramework("CoreFoundation"),
@@ -39,6 +37,8 @@ let package = Package(
                 .linkedFramework("CoreVideo"),
                 .linkedFramework("QuartzCore"),
                 .linkedFramework("Security"),
+                .linkedFramework("CoreServices"),
+                .linkedFramework("SystemConfiguration"),
                 .linkedFramework("VideoToolbox"),
                 .linkedFramework("AudioToolbox"),
                 .linkedLibrary("c++"),
@@ -47,26 +47,5 @@ let package = Package(
                 .linkedLibrary("lzma"),
                 .linkedLibrary("iconv"),
             ]),
-        .binaryTarget(
-            name: "libavcodec",
-            path: "Frameworks/libavcodec.xcframework"),
-        .binaryTarget(
-            name: "libavfilter",
-            path: "Frameworks/libavfilter.xcframework"),
-        .binaryTarget(
-            name: "libavformat",
-            path: "Frameworks/libavformat.xcframework"),
-        .binaryTarget(
-            name: "libavutil",
-            path: "Frameworks/libavutil.xcframework"),
-        .binaryTarget(
-            name: "libswresample",
-            path: "Frameworks/libswresample.xcframework"),
-        .binaryTarget(
-            name: "libswscale",
-            path: "Frameworks/libswscale.xcframework"),
-        .binaryTarget(
-            name: "libavdevice",
-            path: "Frameworks/libavdevice.xcframework"),
-    ]
+    ] + libraries.map { .binaryTarget(name: $0, path: "Frameworks/\($0).xcframework") }
 )

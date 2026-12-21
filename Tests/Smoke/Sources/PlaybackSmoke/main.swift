@@ -27,3 +27,32 @@ guard let renderer = sp_ass_context_create(320, 180, nil, nil, 1) else {
 }
 sp_ass_context_free(renderer)
 print("CFFmpeg \(version) playback capability checks passed")
+
+import SMB2
+precondition(avio_find_protocol_name("libcurl:https://example.invalid/video.mp4") != nil)
+guard let smb = smb2_init_context() else { fatalError("SMB2 context initialization failed") }
+precondition(sp_smb2_out_count(smb) == 0 && sp_smb2_wait_count(smb) == 0)
+smb2_destroy_context(smb)
+
+precondition(sp_curl_global_init() == 0)
+let curl = curl_version_info(CURLVERSION_NOW)!.pointee
+precondition(String(cString: curl.ssl_version).hasPrefix("OpenSSL/"))
+func strings(_ list: UnsafePointer<UnsafePointer<CChar>?>) -> Set<String> {
+    var result = Set<String>()
+    var index = 0
+    while let value = list[index] {
+        result.insert(String(cString: value))
+        index += 1
+    }
+    return result
+}
+precondition(strings(curl.feature_names).contains("AppleSecTrust"))
+precondition(strings(curl.protocols).isSuperset(of: ["http", "https", "ftp", "ftps"]))
+func checkTLS(_ url: String, expect: CURLcode) {
+    var response = sp_curl_perform(url, nil, nil, SPCurlTransferKindSize, nil, 0, 0, 30, 0, 1)
+    defer { sp_curl_response_free(&response) }
+    precondition(response.resultCode == Int32(expect.rawValue), "Unexpected TLS result: \(response.resultCode) for \(url)")
+}
+checkTLS("https://curl.se/", expect: CURLE_OK)
+checkTLS("https://localhost:9443/", expect: CURLE_PEER_FAILED_VERIFICATION)
+print("SMB2 and libcurl OpenSSL + Apple SecTrust checks passed")
