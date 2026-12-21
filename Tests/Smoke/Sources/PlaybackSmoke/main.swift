@@ -1,5 +1,5 @@
 import CFFmpeg
-import SMB2
+import libsmb2
 
 let version = String(cString: av_version_info())
 precondition(version == CommandLine.arguments[1], "Unexpected FFmpeg runtime: \(version)")
@@ -30,7 +30,7 @@ sp_ass_context_free(renderer)
 print("CFFmpeg \(version) playback capability checks passed")
 
 precondition(avio_find_protocol_name("libcurl:https://example.invalid/video.mp4") != nil)
-guard let smb = smb2_init_context() else { fatalError("SMB2 context initialization failed") }
+guard let smb = smb2_init_context() else { fatalError("libsmb2 context initialization failed") }
 precondition(sp_smb2_out_count(smb) == 0 && sp_smb2_wait_count(smb) == 0)
 smb2_destroy_context(smb)
 
@@ -57,4 +57,4 @@ func checkTLS(_ url: String, expect: CURLcode) {
 }
 checkTLS("https://curl.se/", expect: CURLE_OK)
 checkTLS("https://localhost:9443/", expect: CURLE_PEER_FAILED_VERIFICATION)
-print("SMB2 and libcurl AWS-LC + Apple SecTrust checks passed")
+print("libsmb2 and libcurl AWS-LC + Apple SecTrust checks passed")

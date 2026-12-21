@@ -8,7 +8,7 @@ Apple 播放器用的本地 Swift Package。构建产物针对 macOS、iOS、tvO
 
 - `import CFFmpeg`：FFmpeg 9.1、字幕渲染接口以及 `curl_shim.h` 的 FTP/FTPS 会话和流式回调。`libavfilter.a` 和直接渲染接口共同链接单独的 `libass.a`，没有把字幕依赖再归档到滤镜库。
 - `libcurl:https://…`：显式选择 FFmpeg 的 libcurl 协议。普通 `https://…` 保留 FFmpeg 的原生路径，不会因打开新协议而自动切换。libcurl 的 HTTP、HTTPS、FTP、FTPS 共用一份库。没有为每个协议各打包 TLS 实现。
-- `import SMB2`：同一包里的 libsmb2 动态框架，支持目录、共享枚举和异步读取。请保留应用内嵌的 `SMB2.framework`。SMB 不经过 libcurl。私有结构只在构建框架时用于只读诊断，不属于 Swift ABI。
+- `import libsmb2`：同一包里的 libsmb2 动态框架，支持目录、共享枚举和异步读取。请保留应用内嵌的 `libsmb2.framework`。SMB 不经过 libcurl。私有结构只在构建框架时用于只读诊断，不属于 Swift ABI。
 
 ## TLS 与验证
 

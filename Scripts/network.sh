@@ -2,33 +2,33 @@
 build_smb2() {
   local platform="$1" arch="$2" prefix="$3" sdk src="$SOURCES_DIR/libsmb2-$LIBSMB2_VERSION"
   sdk="$(sdk_name "$platform")"
-  mkdir -p "$prefix/lib" "$prefix/include/SMB2"
+  mkdir -p "$prefix/lib" "$prefix/include/libsmb2"
   xcrun --sdk "$sdk" clang -Os -arch "$arch" "$(deployment_flag "$platform")" \
     -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" -dynamiclib \
-    -install_name '@rpath/SMB2.framework/SMB2' -current_version "$LIBSMB2_VERSION" \
+    -install_name '@rpath/libsmb2.framework/libsmb2' -current_version "$LIBSMB2_VERSION" \
     -DHAVE_CONFIG_H=1 '-D_U_=__attribute__((unused))' -DHAVE_COMMONCRYPTO_COMMONCRYPTOR_H=1 \
     -I"$src/include" -I"$src/include/apple" -I"$src/include/smb2" -I"$src/lib" \
-    "$src"/lib/*.c "$ROOT_DIR/Scripts/smb2_state.c" -o "$prefix/lib/SMB2"
+    "$src"/lib/*.c "$ROOT_DIR/Scripts/smb2_state.c" -o "$prefix/lib/libsmb2"
   for header in smb2.h smb2-errors.h libsmb2.h libsmb2-raw.h libsmb2-share-enum.h; do
-    sed 's|#include <smb2/|#include <SMB2/|g' "$src/include/smb2/$header" > "$prefix/include/SMB2/$header"
+    sed 's|#include <smb2/|#include <libsmb2/|g' "$src/include/smb2/$header" > "$prefix/include/libsmb2/$header"
   done
-  cp "$ROOT_DIR/Scripts/smb2_state.h" "$prefix/include/SMB2/"
-  cat > "$prefix/include/SMB2/SMB2Module.h" <<'HEADER'
+  cp "$ROOT_DIR/Scripts/smb2_state.h" "$prefix/include/libsmb2/"
+  cat > "$prefix/include/libsmb2/libsmb2_module.h" <<'HEADER'
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 #include <time.h>
-#include <SMB2/smb2.h>
-#include <SMB2/libsmb2.h>
-#include <SMB2/libsmb2-raw.h>
-#include <SMB2/smb2_state.h>
+#include <libsmb2/smb2.h>
+#include <libsmb2/libsmb2.h>
+#include <libsmb2/libsmb2-raw.h>
+#include <libsmb2/smb2_state.h>
 HEADER
 }
 
 create_smb2_framework() {
   local platform framework base resources min entry args=() binaries=()
   for platform in "${PLATFORMS[@]}"; do
-    framework="$WORK_DIR/$platform/SMB2.framework"
+    framework="$WORK_DIR/$platform/libsmb2.framework"
     rm -rf "$framework"
     base="$framework"
     resources="$base"
@@ -39,22 +39,22 @@ create_smb2_framework() {
         resources="$base/Resources"
         mkdir -p "$resources"
         ln -s A "$framework/Versions/Current"
-        for entry in SMB2 Headers Modules Resources; do ln -s "Versions/Current/$entry" "$framework/$entry"; done ;;
+        for entry in libsmb2 Headers Modules Resources; do ln -s "Versions/Current/$entry" "$framework/$entry"; done ;;
       iPhone*) min="$DEPLOYMENT_TARGET_IOS" ;;
       AppleTV*) min="$DEPLOYMENT_TARGET_TVOS" ;;
     esac
     mkdir -p "$base/Modules"
-    cp -R "$INSTALL_DIR/$platform/arm64/include/SMB2" "$base/Headers"
-    echo 'framework module SMB2 [system] { umbrella header "SMB2Module.h" export * }' > "$base/Modules/module.modulemap"
-    binaries=("$INSTALL_DIR/$platform"/*/lib/SMB2)
-    lipo -create "${binaries[@]}" -output "$base/SMB2"
-    chmod 755 "$base/SMB2"
+    cp -R "$INSTALL_DIR/$platform/arm64/include/libsmb2" "$base/Headers"
+    echo 'framework module libsmb2 [system] { umbrella header "libsmb2_module.h" export * }' > "$base/Modules/module.modulemap"
+    binaries=("$INSTALL_DIR/$platform"/*/lib/libsmb2)
+    lipo -create "${binaries[@]}" -output "$base/libsmb2"
+    chmod 755 "$base/libsmb2"
     cat > "$resources/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>org.cffmpeg.SMB2</string>
-<key>CFBundleName</key><string>SMB2</string>
-<key>CFBundleExecutable</key><string>SMB2</string>
+<key>CFBundleIdentifier</key><string>org.cffmpeg.libsmb2</string>
+<key>CFBundleName</key><string>libsmb2</string>
+<key>CFBundleExecutable</key><string>libsmb2</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>$LIBSMB2_VERSION</string>
@@ -64,7 +64,7 @@ create_smb2_framework() {
 PLIST
     args+=(-framework "$framework")
   done
-  xcodebuild -create-xcframework "${args[@]}" -output "$PRODUCTS_DIR/SMB2.xcframework"
+  xcodebuild -create-xcframework "${args[@]}" -output "$PRODUCTS_DIR/libsmb2.xcframework"
 }
 
 build_awslc() {

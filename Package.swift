@@ -6,7 +6,7 @@ import PackageDescription
 let libraries = [
     "libavcodec", "libavfilter", "libavformat", "libavutil", "libswresample", "libswscale", "libavdevice",
     "libass", "libfreetype", "libfribidi", "libharfbuzz", "libunibreak",
-    "libcurl", "libssl", "libcrypto", "SMB2",
+    "libcurl", "libssl", "libcrypto", "libsmb2",
 ]
 
 let package = Package(

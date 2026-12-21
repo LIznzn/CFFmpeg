@@ -61,16 +61,21 @@ jobs:
             library=$(basename "$framework" .xcframework)
             plutil -lint "$framework/Info.plist"
             binary="$library.a"
-            if [[ $library == SMB2 ]]; then binary=SMB2.framework/SMB2; fi
+            if [[ $library == libsmb2 ]]; then binary=libsmb2.framework/libsmb2; fi
             for id in macos-arm64_x86_64 ios-arm64 ios-arm64_x86_64-simulator tvos-arm64 tvos-arm64_x86_64-simulator; do
               archs=(arm64)
               if [[ "$id" == *x86_64* ]]; then archs+=(x86_64); fi
               lipo "$framework/$id/$binary" -verify_arch "${archs[@]}"
+              if [[ $library == libsmb2 ]]; then
+                for arch in "${archs[@]}"; do
+                  otool -arch "$arch" -D "$framework/$id/$binary" | grep -Fx '@rpath/libsmb2.framework/libsmb2'
+                done
+              fi
             done
           done
           grep -q "FFMPEG_VERSION \"${FFMPEG_VERSION}\"" dist/Frameworks/libavutil.xcframework/macos-arm64_x86_64/Headers/libavutil/ffversion.h
           echo "VERSION=$FFMPEG_VERSION" >> "$GITHUB_ENV"
-      - name: Check SwiftPM, playback, SMB2, AWS-LC and Apple SecTrust
+      - name: Check SwiftPM, playback, libsmb2, AWS-LC and Apple SecTrust
         run: |
           ssltool="$(brew --prefix openssl@3)/bin/openssl"
           "$ssltool" req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout key.pem -out cert.pem
@@ -81,7 +86,7 @@ jobs:
         run: |
           cat Scripts/versions.sh > dist/manifest.txt
           echo 'libcurl TLS: AWS-LC + Apple SecTrust' >> dist/manifest.txt
-          find dist/Frameworks -type f \( -name '*.a' -o -name SMB2 \) -print0 | sort -z | xargs -0 shasum -a 256 >> dist/manifest.txt
+          find dist/Frameworks -type f \( -name '*.a' -o -name libsmb2 \) -print0 | sort -z | xargs -0 shasum -a 256 >> dist/manifest.txt
           ditto -c -k --keepParent dist CFFmpeg.zip
           shasum -a 256 CFFmpeg.zip
       - uses: actions/upload-artifact@v7
