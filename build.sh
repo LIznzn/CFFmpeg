@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-FFMPEG_VERSION="${FFMPEG_VERSION:-8.1.1}"
+FFMPEG_VERSION="${FFMPEG_VERSION:-9.1}"
 LIBASS_VERSION="${LIBASS_VERSION:-0.17.4}"
 FREETYPE_VERSION="${FREETYPE_VERSION:-2.14.3}"
 FRIBIDI_VERSION="${FRIBIDI_VERSION:-1.0.16}"
@@ -55,13 +55,21 @@ download_source() {
   local source_dir="$SOURCES_DIR/$name-$version"
   local archive="$SOURCES_DIR/$name-$version.tar.xz"
 
-  if [ -d "$source_dir" ]; then
+  if [ "$name-$version" = ffmpeg-9.1 ]; then
+    # Re-extract even on cache hits: verify the archive actually used by CI.
+    mkdir -p "$SOURCES_DIR"
+    if [ ! -f "$archive" ]; then
+      curl -fL --retry 3 "$url" -o "$archive"
+    fi
+    echo "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  $archive" | shasum -a 256 -c -
+    rm -rf "$source_dir"
+  elif [ -d "$source_dir" ]; then
     return
+  else
+    mkdir -p "$SOURCES_DIR"
+    echo "downloading $name $version"
+    curl -fL --retry 3 "$url" -o "$archive"
   fi
-
-  mkdir -p "$SOURCES_DIR"
-  echo "downloading $name $version"
-  curl -L --fail "$url" -o "$archive"
   mkdir -p "$source_dir"
   tar -xJf "$archive" -C "$source_dir" --strip-components=1
 }
@@ -355,6 +363,30 @@ build_libass() {
     -Dcheckasm=disabled
 }
 
+# FFmpeg can silently drop requested components when a dependency is missing.
+# Check the generated configuration on every target, not just the host slice.
+verify_playback_config() {
+  local component
+  local required=(
+    H264_VIDEOTOOLBOX_HWACCEL HEVC_VIDEOTOOLBOX_HWACCEL
+    H264_DECODER HEVC_DECODER AAC_DECODER AC3_DECODER EAC3_DECODER DCA_DECODER TRUEHD_DECODER
+    ASS_DECODER SUBRIP_DECODER PGSSUB_DECODER DVBSUB_DECODER DVDSUB_DECODER
+    MATROSKA_DEMUXER MOV_DEMUXER MPEGTS_DEMUXER HLS_DEMUXER ASS_DEMUXER SRT_DEMUXER
+    FILE_PROTOCOL HTTP_PROTOCOL HTTPS_PROTOCOL TLS_PROTOCOL
+    PCM_S16LE_ENCODER AAC_ENCODER HLS_MUXER MOV_MUXER MP4_MUXER MATROSKA_MUXER
+    AAC_ADTSTOASC_BSF ASS_FILTER SUBTITLES_FILTER
+  )
+  if [ "$FFMPEG_VERSION" = 9.1 ]; then
+    required+=(DOVI_SPLIT_BSF PCM_DVDA_DECODER WEBP_ANIM_DECODER WEBP_ANIM_DEMUXER)
+  fi
+  for component in "${required[@]}"; do
+    if ! grep -qx "#define CONFIG_${component} 1" config_components.h; then
+      echo "error: $1 $2 missing FFmpeg component: $component" >&2
+      return 1
+    fi
+  done
+}
+
 build_ffmpeg() {
   local platform="$1"
   local arch="$2"
@@ -397,19 +429,36 @@ build_ffmpeg() {
     --disable-programs
     --disable-doc
     --enable-pic
+    # Keep the default demuxers, decoders, parsers and BSFs for arbitrary media.
+    --enable-videotoolbox
+    --enable-network
+    --enable-securetransport
+    --enable-avdevice
+    --disable-devices
+    # SPRMDecoder writes HLS/fMP4 with PCM fallback. Keep AAC as an alternative
+    # and Matroska for StarPlayer's out-of-order subtitle fixture.
+    --disable-encoders
+    --enable-encoder=pcm_s16le,aac
+    --disable-muxers
+    --enable-muxer=hls,mp4,mov,mpegts,webvtt,matroska
     --enable-libass
+    --disable-filters
+    --enable-filter=ass,subtitles,scale
     --pkg-config-flags=--static
     --extra-cflags="$cflags"
     --extra-ldflags="$extra_ldflags"
     --prefix="$prefix"
   )
 
+  # Network providers use their own AVIO callbacks. Avoid picking up host curl
+  # on releases which support the new libcurl protocol.
+  if grep -q -- '--enable-libcurl' "$source/configure"; then
+    configure_flags+=(--disable-libcurl)
+  fi
+
   case "$platform" in
     iPhoneOS|iPhoneSimulator)
-      configure_flags+=(--disable-audiotoolbox --enable-avdevice)
-      ;;
-    MacOSX|AppleTVOS|AppleTVSimulator)
-      configure_flags+=(--enable-avdevice)
+      configure_flags+=(--disable-audiotoolbox)
       ;;
   esac
 
@@ -421,6 +470,7 @@ build_ffmpeg() {
     PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
     TMPDIR="${TMPDIR:-/tmp}" \
     "$source/configure" "${configure_flags[@]}"
+  verify_playback_config "$platform" "$arch"
   make -j"$JOBS"
   make install
   popd >/dev/null
