@@ -1,4 +1,5 @@
 import CFFmpeg
+import SMB2
 
 let version = String(cString: av_version_info())
 precondition(version == CommandLine.arguments[1], "Unexpected FFmpeg runtime: \(version)")
@@ -28,15 +29,16 @@ guard let renderer = sp_ass_context_create(320, 180, nil, nil, 1) else {
 sp_ass_context_free(renderer)
 print("CFFmpeg \(version) playback capability checks passed")
 
-import SMB2
 precondition(avio_find_protocol_name("libcurl:https://example.invalid/video.mp4") != nil)
 guard let smb = smb2_init_context() else { fatalError("SMB2 context initialization failed") }
 precondition(sp_smb2_out_count(smb) == 0 && sp_smb2_wait_count(smb) == 0)
 smb2_destroy_context(smb)
 
 precondition(sp_curl_global_init() == 0)
-let curl = curl_version_info(CURLVERSION_NOW)!.pointee
-precondition(String(cString: curl.ssl_version).hasPrefix("AWS-LC/"))
+let curl = sp_curl_version_info()!.pointee
+let tls = String(cString: curl.ssl_version)
+print("libcurl \(String(cString: curl.version)), TLS: \(tls)")
+precondition(tls.hasPrefix("AWS-LC/"), "Unexpected TLS backend: \(tls)")
 func strings(_ list: UnsafePointer<UnsafePointer<CChar>?>) -> Set<String> {
     var result = Set<String>()
     var index = 0

@@ -25,15 +25,18 @@ static char *sp_curl_strdup(const char *text) {
 }
 
 static size_t sp_curl_write_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    if (size && nmemb > SIZE_MAX / size) return 0;
     size_t byteCount = size * nmemb;
     SPCurlBuffer *buffer = (SPCurlBuffer *)userdata;
     if (byteCount == 0) {
         return 0;
     }
 
+    if (byteCount > SIZE_MAX - buffer->size) return 0;
     if (buffer->size + byteCount > buffer->capacity) {
         size_t nextCapacity = buffer->capacity == 0 ? 65536 : buffer->capacity;
         while (nextCapacity < buffer->size + byteCount) {
+            if (nextCapacity > SIZE_MAX / 2) return 0;
             nextCapacity *= 2;
         }
 

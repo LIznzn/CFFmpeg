@@ -39,6 +39,11 @@ typedef int (*SPCurlCancelCallback)(void *userdata);
 
 int sp_curl_global_init(void);
 
+// Swift does not import CURLVERSION_NOW (a macro alias to a C enum).
+static inline const curl_version_info_data *sp_curl_version_info(void) {
+    return curl_version_info(CURLVERSION_NOW);
+}
+
 SPCurlSession *sp_curl_session_create(void);
 void sp_curl_session_free(SPCurlSession *session);
 
