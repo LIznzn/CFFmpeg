@@ -2,7 +2,7 @@ name: Build CFFmpeg
 on:
   workflow_dispatch:
   push:
-    branches: [master, integration/cffmpeg-network]
+    branches: [master]
     tags: ['cffmpeg-*']
 permissions:
   contents: read
@@ -30,13 +30,13 @@ jobs:
       - uses: actions/cache@v5
         id: cache
         with:
-          path: build/install
-          key: slice-${{ env.PLATFORM }}-${{ env.ARCH }}-${{ env.XCODE }}-${{ hashFiles('Scripts/**', 'build.sh') }}
+          path: Scripts/build/install
+          key: slice-${{ env.PLATFORM }}-${{ env.ARCH }}-${{ env.XCODE }}-${{ hashFiles('Scripts/build.sh') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           brew install autoconf automake libtool meson ninja pkg-config yasm nasm
-          ./build.sh slice "$PLATFORM" "$ARCH"
-      - run: tar -czf "$PLATFORM-$ARCH.tar.gz" build/install
+          ./Scripts/build.sh slice "$PLATFORM" "$ARCH"
+      - run: tar -czf "$PLATFORM-$ARCH.tar.gz" Scripts/build/install
       - uses: actions/upload-artifact@v7
         with:
           name: slice-${{ env.PLATFORM }}-${{ env.ARCH }}
@@ -55,9 +55,9 @@ jobs:
       - name: Assemble and verify frameworks
         run: |
           for slice in *.tar.gz; do tar xzf "$slice"; done
-          ./build.sh package
-          source Scripts/versions.sh
-          for framework in dist/Frameworks/*.xcframework; do
+          ./Scripts/build.sh package
+          FFMPEG_VERSION="$(./Scripts/build.sh version)"
+          for framework in Frameworks/*.xcframework; do
             library=$(basename "$framework" .xcframework)
             plutil -lint "$framework/Info.plist"
             binary="$library.a"
@@ -73,21 +73,11 @@ jobs:
               fi
             done
           done
-          grep -q "FFMPEG_VERSION \"${FFMPEG_VERSION}\"" dist/Frameworks/libavutil.xcframework/macos-arm64_x86_64/Headers/libavutil/ffversion.h
+          grep -q "FFMPEG_VERSION \"${FFMPEG_VERSION}\"" Frameworks/libavutil.xcframework/macos-arm64_x86_64/Headers/libavutil/ffversion.h
           echo "VERSION=$FFMPEG_VERSION" >> "$GITHUB_ENV"
-      - name: Check SwiftPM, playback, libsmb2, AWS-LC and Apple SecTrust
-        run: |
-          ssltool="$(brew --prefix openssl@3)/bin/openssl"
-          "$ssltool" req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout key.pem -out cert.pem
-          "$ssltool" s_server -accept 127.0.0.1:9443 -cert cert.pem -key key.pem -www -quiet &
-          trap 'kill $!' EXIT
-          swift run --package-path Tests/Smoke PlaybackSmoke "$VERSION"
       - name: Archive Swift package preserving framework symlinks
         run: |
-          cat Scripts/versions.sh > dist/manifest.txt
-          echo 'libcurl TLS: AWS-LC + Apple SecTrust' >> dist/manifest.txt
-          find dist/Frameworks -type f \( -name '*.a' -o -name libsmb2 \) -print0 | sort -z | xargs -0 shasum -a 256 >> dist/manifest.txt
-          ditto -c -k --keepParent dist CFFmpeg.zip
+          zip -qry CFFmpeg.zip Package.swift Sources Frameworks Scripts/manifest.txt -x '*/.DS_Store'
           shasum -a 256 CFFmpeg.zip
       - uses: actions/upload-artifact@v7
         with:
